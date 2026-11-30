@@ -105,6 +105,10 @@ inside Hermes, this incident would have taken the monitor down too).
 
 ## In my own words
 
-> _(Optional — Tristen to fill in. Why did this matter to you, what did you_
-> _take away, what would you do differently? This section is yours; the rest_
-> _above is the factual record.)_
+One day my Twingate connector went dark. I didn't think much of it in the moment — I figured I'd look into it when I got home. It wasn't until later that day, when my network agent stopped posting its usual summary every six hours and I noticed it had dropped offline in Discord; that's when I actually got worried. That's the detail that sticks with me: the Twingate connector going quiet didn't alarm me, but my agent going silent did. That's what told me something real was wrong.
+
+When I got home I tried to pull up the Proxmox GUI and it wouldn't load. After a few minutes of fighting with it, I checked the cables to make sure everything was seated, then decided to power-cycle the host. The VMs were already down, so a power-cycle couldn't make anything worse. The host came back, the GUI loaded, and I went straight into troubleshooting.
+
+I worked through it with my network admin agent — we walked the host logs and guest status leading up to the crash and found the disk was full. The backup job I'd set up in Proxmox was defaulted to keep the last 30 backups, and on a machine this small that many copies was completely unnecessary — it just bloated the storage until there was nothing left. The root cause was the host trying to write one more backup with zero free space, and wedging.
+
+The lesson I took from this is that too much of a good thing can be a bad thing. Backups and redundancy are supposed to protect you, but I'd scaled them like I was running a datacenter instead of a small node — and that's what took the whole machine down. Going forward I factor backups into storage planning from the start, and I size the number of backups to the actual capacity of the node instead of trusting a default.
