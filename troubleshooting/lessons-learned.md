@@ -82,11 +82,42 @@ Format: each entry is **Symptom → Cause → Fix/Rule**, newest-relevant on top
 ### OAuth single point of failure (the "Hermes keeps disconnecting" problem)
 - **Symptom:** the entire fleet (main session + every profile + every cron)
   401s silently all at once; feels like Hermes randomly "disconnected."
-- **Cause:** the whole fleet shares ONE Claude Pro OAuth token. When it expires,
-  everything that depends on it fails simultaneously.
-- **Status:** known, not yet solved. Tracked as item 3 in the working DOCKET
-  with solution directions (pre-expiry monitor / auto-refresh / fallback creds /
-  long-lived token). To be worked through with Tristen.
+- **Cause:** the whole fleet shares ONE Claude Pro OAuth login, stored by the
+  Claude Code CLI at `~/.claude/.credentials.json` (access token + a *single-use*
+  refresh token + an `expiresAt`). The access token lives only ~8h. When it
+  lapses with nothing refreshing it, every context that resolves a token fails
+  together.
+- **Key diagnostic finding (verified 2026-12-13):** each Hermes context also
+  keeps its own token *snapshot* in its `auth.json`
+  (`~/.hermes/auth.json`, `~/.hermes/profiles/*/auth.json`,
+  `credential_pool.anthropic[0]`). These snapshots *look* like they drift stale
+  — but that drift is **cosmetic**. Hermes re-reads the source credentials file
+  at token-resolution time (`_sync_anthropic_entry_from_credentials_file`) and
+  self-heals. Proof: a profile (`vesto`) whose snapshot showed EXPIRED still
+  returned a valid fresh token from `resolve_anthropic_token()`. So the REAL
+  failure is only when the **source token itself** expires unrefreshed.
+- **Fix applied (2026-12-13) — belt and suspenders:**
+  1. **(B) Proactive auto-refresh nudge** — `scripts/claude_token_refresh.py`,
+     a zero-token `no_agent` cron (`claude-token-refresh-nudge`, hourly). When
+     the source token's TTL drops under `REFRESH_BELOW_HOURS` (default 2h) it
+     refreshes via Hermes's own `refresh_anthropic_oauth_pure()` and writes the
+     new pair back to the source file. Flock-guarded so concurrent runs never
+     race and burn the single-use refresh token twice. No-op (and free) when the
+     token is healthy. This is what actually PREVENTS the outage.
+  2. **(A) Read-only health reporter surfaced by Alpha-5** —
+     `scripts/claude_token_health.py` emits source TTL, refresh-token presence,
+     and an `overall` verdict (OK / WARN / CRIT / RELOGIN_REQUIRED). It's run by
+     `scripts/alpha5_prerun.sh` (alongside the LAN/PVE scan) and injected into
+     the Alpha-5 network-admin cron's context, so Alpha reports token health in
+     his normal #network-admin sitreps and raises a loud `RELOGIN_REQUIRED`
+     alert when the refresh token itself is dead. Alpha runs on **OpenRouter**,
+     not the Anthropic token — so he can still speak to warn you even when the
+     shared token is down. Alpha is strictly read-only; he never re-auths.
+- **The one thing auto-refresh CANNOT fix:** if the *refresh token* itself is
+  revoked/expired (not just the access token), no automation helps — a human
+  must re-login on the Hermes VM: run `claude` (or `claude setup-token`). That
+  is exactly the `RELOGIN_REQUIRED` case Alpha escalates.
+- **Runbook:** `claude-oauth-token.md` in this directory.
 
 ---
 
