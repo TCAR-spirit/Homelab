@@ -90,6 +90,11 @@ inside Hermes, this incident would have taken the monitor down too).
 - **An outage you discover days late means you had no sensor.** Every incident
   should leave behind monitoring so it can't happen silently twice. That is the
   real deliverable here, more than the one-line config fix.
+- **Even good practices can break the network if executed improperly.** Backups
+  are a textbook good habit — but a backup job pointed at the wrong disk with
+  retention the disk could never satisfy is what took the whole lab down. The
+  practice wasn't the problem; the execution was. "Doing the right thing" still
+  has to be sized and placed correctly or it becomes the failure.
 - **`keep-last=3` is a stopgap, not the ideal.** It trades backup history (only
   3 days) for fitting on one small disk. The off-host backup target is the
   proper answer.
